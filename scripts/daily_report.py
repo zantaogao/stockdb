@@ -603,7 +603,8 @@ def main():
                 mkt_pct = float(mkt_entry[1]) if mkt_entry and mkt_entry[1] is not None else None
                 peaks = {r[0]: float(r[1]) for r in state.execute("SELECT code, peak_price FROM led.position_peaks").fetchall()}
                 # 当日分钟线（tdx_archive.min1_archive，16:10 已归档；盘后报告 23:00 可读）：
-                # 用于复刻执行端 R4 触发语义（开盘破位立即卖 / 盘中破线 14:30 尾盘确认卖）。
+                # 用于复刻执行端 R4 触发语义（11-09 手术后：浮亏线一律 14:30 尾盘确认卖，
+                # 开盘破位不再单独触发——intraday_decision commit 0f2ebe2）。
                 # 2026-09-08 修复（与 M2 同步）：此前直接用 led.holdings.stop_loss 判收盘破线，
                 # 未同步 8/31 的 stop_eff=min(止损线,成本×0.94) 与尾盘确认语义 → 9/7 法兰泰克/迪威尔误报
                 intraday_map = {}
@@ -629,15 +630,15 @@ def main():
                 risks = []
                 tp_pending = []  # 回撤止盈破线但大盘未达 -2%（R3 未触发，非漏卖）
                 sl_pending = []  # 止损盘中破线但尾盘收回（R4 尾盘确认未过，规则内假摔，非漏卖）
-                hit_sl = []      # 真缺口：止损开盘破位 / 止损尾盘破线 / 止盈线破线（大盘达标）
+                hit_sl = []      # 真缺口：止损尾盘破线 / 止盈线破线（大盘达标）——11-09 手术后"开盘破位"归入 sl_pending（不再单独判该卖）
                 today_s = f"{str(last_td)[:4]}-{str(last_td)[4:6]}-{str(last_td)[6:]}"
                 for code, shares, ac, close, p, bd in pnl_rows:
                     nm = name_map.get(code, code)
                     slv = state.execute("SELECT stop_loss FROM led.holdings WHERE code=? AND status='hold'", (code,)).fetchone()
                     sl = float(slv[0] or 0) if slv else 0
-                    # R4 止损价口径（2026-08-31 执行端）：min(持仓止损线, 成本×0.94)——止损永不比成本 -6% 更紧；
+                    # R4 止损价口径（2026-08-31 执行端，1004 放宽到 0.91）：min(持仓止损线, 成本×0.91)——止损永不比成本 -9% 更紧；
                     # 止损线缺失时执行端 R4 不触发（仅 -12%/-9% 无条件硬止损兜底），此处同样不判缺口
-                    sl_eff = min(sl, ac * 0.94) if (sl and sl > 0 and ac and ac > 0) else 0.0
+                    sl_eff = min(sl, ac * 0.91) if (sl and sl > 0 and ac and ac > 0) else 0.0
                     md = intraday_map.get(code)
                     if sl_eff > 0:
                         d_close = (close / sl_eff - 1) * 100
@@ -647,12 +648,10 @@ def main():
                             risks.append((d_close, code, nm, '止损'))  # 分钟数据缺失（停牌/归档失败），收盘价报距离不判缺口
                         else:
                             open_p, lo_day, lo_tail = md
-                            if open_p > 0 and open_p <= sl_eff:
-                                hit_sl.append((code, nm, '止损开盘破位'))   # 开盘即在线下 → 9:30 应立即卖
-                            elif lo_tail is not None and lo_tail <= sl_eff:
-                                hit_sl.append((code, nm, '止损尾盘破线'))   # 14:30 后仍破线 → 尾盘确认该卖
+                            if lo_tail is not None and lo_tail <= sl_eff:
+                                hit_sl.append((code, nm, '止损尾盘破线'))   # 14:30 后仍破线 → 尾盘确认该卖（11-09 手术后唯一该卖判据；含开盘破位且未收回情形）
                             elif lo_day is not None and lo_day <= sl_eff:
-                                sl_pending.append((code, nm, d_close))      # 盘中破线但 14:30 后收回 → 规则内假摔
+                                sl_pending.append((code, nm, d_close))      # 盘中破线（含开盘破位）但 14:30 后收回 → 规则内假摔，不该卖
                             else:
                                 risks.append((d_close, code, nm, '止损'))
                     pk = peaks.get(code)
@@ -924,6 +923,33 @@ def main():
                 added += 1
                 if added >= 10:
                     break
+    except Exception:
+        lines.append("    （该榜计算失败，跳过）")
+    # CMMR+clf门票榜（2026-10-09 补榜：与策略账户 cmmr_clf 同口径——母池=cmmr 键序
+    # （cmmr_score>=80 地板 + fusion_score 次级键），第二门票=clf10 当日截面分位>=70；
+    # clf10 无分日（<100 只覆盖）门票跳过退化为母池头10。逐批对拍母账户用，1009 用户点名缺失）
+    lines.append("  CMMR+clf门票:")
+    try:
+        _clf_rows = state.execute("""
+            SELECT stock_code, stock_name, cmmr_score FROM signal_history
+            WHERE REPLACE(date,'-','')=? AND cmmr_score >= 80
+            ORDER BY cmmr_score DESC, COALESCE(fusion_score, 0) DESC, stock_code
+        """, (d3,)).fetchall()
+        _clf = {str(r[0]): float(r[1]) for r in state.execute(
+            "SELECT code, score FROM shadow_clf10_scores WHERE date=?", (d3,)).fetchall()}
+        if len(_clf) >= 100:
+            # np.percentile 默认 linear 插值口径（与 strategy_accounts_daily.py 一致，不引 numpy）
+            _vs = sorted(_clf.values()); _i = (_len := len(_vs) - 1) * 0.70
+            _lo = int(_i); _thr = _vs[_lo] + (_vs[min(_lo + 1, _len)] - _vs[_lo]) * (_i - _lo)
+            _clf_rows = [(c, n, s) for c, n, s in _clf_rows if _clf.get(str(c).split('.')[0], 1.0) >= _thr]
+        added = 0
+        for c, n, s in _clf_rows:
+            if is_bad(sb, c):
+                continue
+            lines.append(f"    {added+1}. {c} {n or sb.get(str(c).split('.')[0], ('','',''))[0]} CMMR分{s:.0f} clf10分{_clf.get(str(c).split('.')[0], float('nan')):.4f}")
+            added += 1
+            if added >= 10:
+                break
     except Exception:
         lines.append("    （该榜计算失败，跳过）")
     lines.append("")
