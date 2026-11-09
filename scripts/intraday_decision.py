@@ -71,9 +71,9 @@ MAX_PER_INDUSTRY = 2    # 单行业不超过 2 只
 #   ⚠️ T+2 周（约 2026-09-25）复核：若放宽后浮亏尾部扩大则回退（两台同改）。
 HARD_STOP = -15.0       # 硬止损 -15%（2026-09-11：原 -12%）
 ACCEL_STOP = -12.0      # 加速止损 -12%（2026-09-11：原 -9%，无条件立即卖）
-STOP_CONFIRM_TIME = '14:30'  # R4 跌破止损尾盘确认（2026-08-31：开盘破位立即卖，否则 14:30 后卖）
-FLOAT_STOP_FLOOR = 0.94  # 扫描止损价下限 = 成本×0.94（2026-08-31 修正：止损不会比成本 -6% 更紧，
-                         # 与策略账户 R7 浮亏止损 -6%（2026-08-29 用户批准）同尺度）
+STOP_CONFIRM_TIME = '14:30'  # R4 跌破止损尾盘确认（11-09 手术 ab_stop.py：删开盘破位立即卖，一律尾盘确认；硬止损/加速止损盘中无条件不变）
+FLOAT_STOP_FLOOR = 0.91  # 扫描止损价下限 = 成本×0.91（1004放宽: 原0.94/-6%→0.91/-9%;
+                         # 与策略账户 R7 同尺度（同为0.91，1004同步放宽，回放 t=+3.22 p=0.004））
 TARGET_EXIT_DAYS = 5    # 达目标价后至少持有 5 天
 HOLD_DAYS = 20          # 持仓满 20 天 + 评分<30 则卖
 HOLD_PNL_THRESHOLD = 8.0  # 规则5B 盈亏阈值（2026-08-18 用户拍板：持仓≥20天+评分<30+盈亏<8% → 超期低分横盘卖出）
@@ -257,8 +257,8 @@ def check_sell_conditions(code: str, pos: Dict, current_price: float, score: flo
     if pnl <= HARD_STOP:
         return ('SELL', f'硬止损{pnl:.1f}%')
     
-    # 规则 1B: 加速止损 -9%（2026-08-31 新增：浮亏止损-6% 与硬止损-12% 之间的恶化确认——
-    # 从 -6% 继续跌到 -9% = 不是假摔，无条件立即卖，不等尾盘）
+    # 规则 1B: 加速止损（2026-09-11 起 -12%：浮亏线-9%（1004放宽）与硬止损-15%之间的恶化确认——
+    # 跌破-12% = 不是假摔，无条件立即卖，不等尾盘）
     if pnl <= ACCEL_STOP:
         return ('SELL', f'加速止损{pnl:.1f}%')
     
@@ -287,21 +287,16 @@ def check_sell_conditions(code: str, pos: Dict, current_price: float, score: flo
 
     # 规则 4: 跌破止损价（2026-08-31 修正 + 尾盘确认：原扫描止损=介入区间下轨，与买入成本脱钩——
     # 买入价高于扫描参考价时止损相对成本过紧，8/27 匠心家居 -5.1% 被洗出（扫描 33.52 vs 成本 35.09）。
-    # 止损价 = min(扫描 stop_loss, 成本×FLOAT_STOP_FLOOR)：止损永不比成本 -6% 更紧；
-    # 扫描支撑位若低于 -6% 仍生效（更大容错）。
-    # 触发后：开盘破位（开盘价已在止损线下=隔夜利空确认）→ 立即卖；平开/高开后盘中跌破
-    # → 14:30 尾盘确认卖（8/31 统计 13 笔止损 77% 当日反弹，早盘急跌多为假摔）
-    # 防御态收紧：floor 用 defense.float_stop（halved/crash2=-5%，2026-09-16 拍板）
+    # 止损价 = min(扫描 stop_loss, 成本×FLOAT_STOP_FLOOR)：止损永不比成本 -9% 更紧（1004 放宽，原 -6%）；
+    # 扫描支撑位若低于 -9% 仍生效（更大容错）。
+    # 11-09 手术（ab_stop.py 定案，lab commit 62bda1a）：删除"开盘破位立即卖"——开盘破位卖点
+    #   f5 反事实两年同号反弹（2025 中位+10.67% 胜75%/2026 +1.82% 胜62%）=卖在恐慌下影线；
+    #   一律 14:30 尾盘确认（盘中跌破但尾盘收回的不卖）。硬止损-15/加速止损-12 盘中无条件不动。
+    # 防御态收紧：floor 用 defense.float_stop（halved/crash2=-7%，1004深夜由-5%改档，见 OPS_FACTS 1004段）
     stop = pos.get('stop_loss', 0)
     floor = cost * defense.float_stop(defense_mode)
     stop_eff = min(stop, floor) if stop > 0 else stop
     if stop_eff > 0 and current_price <= stop_eff:
-        try:
-            open_p = get_live_open(code)
-        except Exception:
-            open_p = None
-        if open_p is not None and open_p > 0 and open_p <= stop_eff:
-            return ('SELL', f'跌破止损{stop_eff:.2f}(开盘破位,成本{cost:.2f})')
         now_ts = datetime.now().strftime('%H:%M:%S')
         if now_ts[:5] >= STOP_CONFIRM_TIME:
             return ('SELL', f'跌破止损{stop_eff:.2f}(尾盘确认,成本{cost:.2f})')
@@ -319,7 +314,7 @@ def check_sell_conditions(code: str, pos: Dict, current_price: float, score: flo
 
     # 规则 5C（2026-09-15 用户拍板）：持仓≥30交易日 + 融合分fusion<0 → 无条件清仓（盈亏豁免不适用）。
     #   5B 的盈亏<8%豁免会让"盈利但模型转负"的仓位无人管（301557 案例）。融合分口径=signal_history
-    #   .fusion_score（0.2reg10+0.3reg20+0.5reg40，40日预测窗口）。取不到融合分(None)不误杀。
+    #   .fusion_score（现行 0.3×reg20 + 0.7×reg40，1004 深夜起；40日预测窗口）。取不到融合分(None)不误杀。
     if (fusion_score is not None and hold_days >= RULE5C_HOLD_DAYS and fusion_score < 0):
         return ('SELL', f'5C超期融合分转负{fusion_score:.1f} 持{hold_days}天 盈亏{pnl:+.1f}%')
 
@@ -345,6 +340,12 @@ def check_buy_conditions(code: str, score: float, current_price: float,
     # 条件 4: 大盘非大跌
     if market_chg < -MAX_MARKET_DROP:
         return f'大盘跌{market_chg:+.1f}%<{-MAX_MARKET_DROP}%'
+    
+    # 条件 4b: 累计跌幅停买线（2026-10-19 用户拍板"改好上线"：2日≤-3.5% 或 4日≤-4% → 只卖不买，
+    # 见 core/defense.cum_check；get_position_sizing 的 d_coef=0 是同一道闸的兜底，这里留显式拒因）
+    _cb, _cr = defense.cum_check()
+    if _cb:
+        return f'累计停买线:{_cr}'
     
     # 条件 5: 价格在介入区间内
     if entry_low > 0 and entry_high > 0:
@@ -590,7 +591,12 @@ def main():
     
     # ── 买入检查 (大盘暴跌日不买) ─────────────────────────────
     buy_count = 0  # 本轮买入数（2026-08-28：独立计数，不受卖出信号占用 signals 影响）
-    if market_chg >= -MAX_MARKET_DROP:
+    if cut_set:
+        # 2026-10-23 双闸之一（用户拍板）：本轮还有未成交的 crash2 强制减仓票，
+        # 同一 tick 禁止新增买单——掐掉"砍一半马上补回去"的乒乓（另一闸在
+        # core/defense.buy_scale：防御态一律×0；回滚 .bak.20261023_buygate）
+        print(f"  ⏭ crash2 强卖清单 {len(cut_set)} 只未消化，本 tick 禁买（防减仓/补仓乒乓）")
+    elif market_chg >= -MAX_MARKET_DROP:
         # 2026-08-07 总量护栏（用户批准）：
         #   ① 持仓总数上限——防止无限累积满仓（8/7 已 35 只、现金枯竭）
         #   ② 现金下限 MIN_CASH_RATIO=总资产2%——保证流动性，低于此值整轮跳过买入

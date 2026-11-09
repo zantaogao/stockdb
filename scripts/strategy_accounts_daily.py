@@ -62,8 +62,8 @@ DUST_CLEAN_RATIO = 0.01
 
 # 止损三档（2026-08-31 用户拍板：尾盘确认 + 加速档 + 硬止损无条件）
 HARD_STOP_FLOOR = 0.88     # R5 硬止损 -12%：无条件立即卖（尾部风险防线，不等尾盘，抢跌停前）
-ACCEL_STOP_FLOOR = 0.91    # 加速止损 -9%：从 -6% 继续恶化到 -9% = 非假摔，无条件立即卖
-FLOAT_STOP_FLOOR = 0.94    # R7 浮亏止损 -6%：开盘破位（隔夜利空）立即卖；否则 14:30 尾盘确认
+ACCEL_STOP_FLOOR = 0.91    # (已停用,保留常量) 加速止损-9%无条件卖——1004放宽后与浮亏线合并,判定不再引用
+FLOAT_STOP_FLOOR = 0.91    # R7 浮亏止损 -9%（1004放宽:-6%→-9%,回放t=+3.22 p=0.004,与-12硬止损合并留3点喘息）：11-09 手术(ab_stop.py commit 62bda1a)删开盘破位立即卖，一律 14:30 尾盘确认
 # ⚠️ 2026-09-16 防御状态机（用户拍板"挂上"，core/defense.py）：halved/crash2 模式下
 #    R7 收紧到 -5%、新开仓×0.5、fusion<3 清出、大跌次日减至5成仓。运行期一律用
 #    defense.float_stop(DMODE) 取地板，勿直接用本常量。
@@ -131,6 +131,19 @@ ACCOUNTS = {
     # 不跟随 09-11 的 20 日切换（那是 cmmr/中枢系证据，与 reg10 的 10 日口径错配）。
     # 回滚：加 'closed': True 即冻结 NAV/持仓停交易。
     'reg10_solo': {'name': '10d独立', 'src': 'reg10', 'rebalance': 10, 'topup': 'gap'},
+    # 2026-11-01 新增（用户拍板"开一个三模型融合+clf策略账户做测试"）：三模型融合分
+    # （v14=0.20reg10+0.40reg20+0.40reg40，11-01 对 20261030 日 2000 行回归实测系数
+    # 0.2015/0.3987/0.3974 吻合）与 clf10 当日截面 rank 对齐混合，clf 权重 0.2 ——
+    # 即 11 月底终裁公式 (0.8×v14融合 + 0.2×clf秩) 的账户化，验证"融合腿安装点"
+    # （与 cmmr 线 old_score 安装点相互独立）。
+    # 依据：clf10 跌日 RankIC 三世代全场最佳且不衰减（E1 +0.245/E2 +0.482/E3 +0.213，
+    # scripts/analysis_crashday_*_1101.py）；10-17 融合权重实验四档配对差全正
+    # （+0.57~+0.83pp，NW-t<2 未过闸——本账户即攒证据）。
+    # 已证伪形态勿重试：门票过滤（09-15 三腿全不优 / 10-17 排雷无活干 / cmmr_clf 实盘
+    # 跑输母账户）、逐票否决（-2.6~-2.7pp, t=-2.9）、clf 单排（10 月 fwd5 NW-t=-2.74）。
+    # rebalance=10 = 终裁 fwd10 证据窗口 + clf 腿本身是 10 日分类器（同 reg10_solo 逻辑）。
+    # 回滚：加 'closed': True 冻结。备份 .bak.1101_fusionclf。
+    'fusion_clf': {'name': '三模型融合+clf', 'src': 'fusion_clf', 'rebalance': 10, 'topup': 'gap'},
 }
 
 
@@ -272,6 +285,29 @@ def get_signal_targets(state, tushare, d, src, bad_codes, top_n=10):
             ORDER BY reg10 DESC, stock_code
         """, (d,)).fetchall()
         picks = [(r[0], float(r[1])) for r in rows]
+    elif src == 'fusion_clf':  # 三模型融合+clf（2026-11-01 开，验证账户）
+        # 全截面 fusion_score(v14) × shadow_clf10_scores 当日 rank 对齐混合：
+        # score = 0.8×pct(fusion_score) + 0.2×pct(clf10)，融合公式同 fusion_dual 先例。
+        # 横截面 = signal_history.fusion_score 全 A（无 cmmr 地板——本账户测融合线安装点，
+        # 与 cmmr 线 old_score 安装点独立）。clf 当日无分(<100行) → 退化为纯 fusion 排序
+        # （可比性优先，同 cmmr_clf 门票缺数退化约定）。同分抽签防呆：排序键 (-score, code)。
+        mdmap = {r[0]: float(r[1]) for r in state.execute("""
+            SELECT stock_code, fusion_score FROM sig.signal_history
+            WHERE REPLACE(date,'-','')=? AND fusion_score IS NOT NULL
+        """, (d,)).fetchall()}
+        clfmap = {str(r[0]): float(r[1]) for r in state.execute(
+            "SELECT code, score FROM sig.shadow_clf10_scores WHERE date=?", (d,)).fetchall()}
+        if len(clfmap) < 100:
+            print(f"  ⚠️ fusion_clf: 信号日{d} clf分仅{len(clfmap)}行 → 退化纯fusion排序")
+            picks = sorted(mdmap.items(), key=lambda x: (-x[1], x[0]))
+        else:
+            common = sorted(set(mdmap) & set(clfmap))
+            n = len(common)
+            md_rank = np.argsort(np.argsort([mdmap[c] for c in common])) + 1
+            clf_rank = np.argsort(np.argsort([clfmap[c] for c in common])) + 1
+            comb = {c: 0.8 * md_rank[i] / n * 100 + 0.2 * clf_rank[i] / n * 100
+                    for i, c in enumerate(common)}
+            picks = sorted(comb.items(), key=lambda x: (-x[1], x[0]))
     elif src in ('center_dual', 'agent_auto'):  # 中枢版 + 三模型融合（2026-08-27 新增；2026-09-04 agent_auto 复用同款口径）
         # 双信号当日横截面百分位等权平均：0.5*pct(fusion_center score) + 0.5*pct(fusion_score)
         # 同 fusion_dual 算法，把三因子换成中枢版倒U中枢 score
@@ -667,6 +703,8 @@ def run_day(store, state, tushare, d, trade_date, aid, bad_codes, mkt_ret):
         if abs(daily_ret) > 30:
             print(f"  ⚠️ {aid} daily_ret={daily_ret:.2f}% 异常，NAV 不落库")
             return acct, nav, None
+        # 1019 夜审修 M3：只估值分支同样终态先落盘、NAV 后记（与 run_day 主路径一致）
+        store.save(acct)
         acct.record_nav(rtp_m)
         store.save(acct)
         state.execute("""
@@ -760,17 +798,18 @@ def run_day(store, state, tushare, d, trade_date, aid, bad_codes, mkt_ret):
         _fuse = {}
         for p in acct.positions:
             _fr = get_signal_score(state, src, p.code, d)  # 信号日分（fusion_center 即 fusion 分）
-            _fuse[p.code] = _fr if _fr is not None else 999.0
+            if _fr is not None:  # 1019 夜审修 M2：fusion=None 不进减仓候选（与 defense.cut_plan"模型没说话不动"口径统一；原记 999.0 排尾但减仓深了照样被砍）
+                _fuse[p.code] = _fr
         _mv = {p.code: p.shares * (rtp.get(p.code) or p.avg_cost) for p in acct.positions}
         _sell_mv = acct.cash + sum(_mv.values()) - nav_at_sell * defense.CRASH2_KEEP
-        for _c in sorted(_mv, key=lambda c: _fuse[c]):
+        for _c in sorted(_fuse, key=lambda c: _fuse[c]):
             if _sell_mv <= 0:
                 break
             crash2_cut.add(_c)
             _sell_mv -= _mv[_c]
         if crash2_cut:
-            print(f"  🛡️ crash2 减仓清单: {sorted(crash2_cut)}（fusion升序，减至5成仓）")
-    _float_floor = defense.float_stop(DMODE)  # 防御态 R7 地板（halved/crash2 → -5%）
+            print(f"  🛡️ crash2 减仓清单: {sorted(crash2_cut)}（fusion升序，减至5成仓；fusion缺分票不砍）")
+    _float_floor = defense.float_stop(DMODE)  # 防御态 R7 地板（halved/crash2 → -7%，1004 定档）
     for p in list(acct.positions):
         if str(p.buy_date).replace('-', '') == str(trade_date):
             print(f"  ⏭ {p.code} 今日买入(T+1)，不可当日卖出，保留")
@@ -789,6 +828,7 @@ def run_day(store, state, tushare, d, trade_date, aid, bad_codes, mkt_ret):
         #   R7 浮亏止损（2026-08-29 用户批准新增）：现价 ≤ 成本×0.94 → 尾盘确认卖
         #     回测（8月43笔亏损单，_backtest_r7_stop.py）：-6%阈值砍14笔，
         #     亏损单金额加权均亏 -3.9 -> -3.6pp；61笔盈利单 0 误杀（-4%/-5%仅1笔）。
+        #     （1004 放宽：R7 地板 0.94→0.91 即 -9%，回放 t=+3.22 p=0.004；上方 0.94 为新增时历史口径）
         #     动机：策略账户原左尾全压到 -12% 硬止损，8月均亏-7.9%（主账户-1.9%）。
         #     2026-08-31 尾盘确认：开盘破位（开盘价已在止损线下=隔夜利空）立即卖；
         #     平开/高开后盘中跌破 → 14:30 后确认卖（8/31 统计 13 笔止损 77% 当日反弹，
@@ -799,18 +839,13 @@ def run_day(store, state, tushare, d, trade_date, aid, bad_codes, mkt_ret):
         reason = None
         if px <= p.avg_cost * HARD_STOP_FLOOR:
             reason = '硬止损-12%'
-        elif px <= p.avg_cost * ACCEL_STOP_FLOOR:
-            reason = '加速止损-9%'
         elif px <= p.avg_cost * _float_floor:
-            # 尾盘确认：拿开盘价判断是否隔夜破位（拿不到开盘价按盘中跌破处理=尾盘确认，保守不误杀）
-            try:
-                open_px = fetch_price_open(p.code)
-            except Exception:
-                open_px = None
-            if open_px is not None and open_px > 0 and open_px <= p.avg_cost * _float_floor:
-                reason = f'浮亏止损-{(1-_float_floor)*100:.0f}%(开盘破位)'
-            elif now_ts[:5] >= STOP_CONFIRM_TIME:
-                reason = f'浮亏止损-{(1-_float_floor)*100:.0f}%'
+            # 1004放宽:-9%档与浮亏线合并(原-9%加速止损elif分支摘除,否则抢先无条件卖废掉尾盘确认)
+            # 11-09 手术（ab_stop.py 定案，lab commit 62bda1a）：删除"开盘破位立即卖"——
+            #   开盘破位卖点 f5 反事实两年同号反弹（2025 +10.67% 胜75%/2026 +1.82% 胜62%）
+            #   =卖在恐慌下影线；一律 14:30 尾盘确认。R5 硬止损-12% 盘中无条件不动。
+            if now_ts[:5] >= STOP_CONFIRM_TIME:
+                reason = f'浮亏止损-{(1-_float_floor)*100:.0f}%(尾盘确认)'
         elif p.peak_price >= p.avg_cost * 1.05 and px <= p.peak_price * 0.92:
             # 2026-09-02 用户拍板：止盈=安全规则，不因"在 top10 名单/重评日续持"豁免——
             # 触发止盈/止损的票一律卖出且禁买回（止盈禁买记 trade_tp_ban，见卖出段）
@@ -1171,8 +1206,16 @@ def main():
         pass
 
     # 信号日 = 最近一个早于今天的信号日（盘后信号，今天盘中执行）
+    # 2026-11-02 修（用户拍板"改好"）：锚点从 fusion_3f_signals 改为 signal_history。
+    # 根因：1013 三因子链归档（OPS_FACTS 10-13 条目）后 fusion_3f_signals 退役停更，
+    # 本锚成了死时钟——0930 起冻至 10 月下旬，个别补算行把 max 推到 1020 仍过期 8 个
+    # 交易日。实害已发生：1013/1014 cmmr、cmmr_clf 按 0930 陈旧信号建仓 20 笔、
+    # 1022 reg10_solo 按 1020 过期信号建仓 9 只。signal_history 为每晚 17:45 信号链
+    # 产出的活主干表，现役账户（cmmr/cmmr_clf/cmmr_fusion/reg10/fusion_clf）信号源
+    # 全部读它，fusion_center_signals 同链产出日期同步，锚它=锚全系统最新信号日。
+    # 回滚：还原 .bak.1102_anchor。
     d = state.execute(
-        "SELECT MAX(REPLACE(date,'-','')) FROM sig.fusion_3f_signals WHERE REPLACE(date,'-','') < ?",
+        "SELECT MAX(REPLACE(date,'-','')) FROM sig.signal_history WHERE REPLACE(date,'-','') < ?",
         (today,)).fetchone()[0]
     if not d:
         print("暂无历史信号日，跳过")
@@ -1190,6 +1233,11 @@ def main():
             print(f"🛡️ 防御状态变更: {_devt}")
         elif DMODE != 'normal':
             print(f"🛡️ 防御模式: {DMODE}")
+        # 累计跌幅停买线（2026-10-19 上线，core/defense.cum_check）：触线时 buy_scale→0，
+        # 全场新开仓预算归零（只卖不买，不动止损/不强卖）；窗口滑走自动解除
+        _cumb, _cumr = defense.cum_check()
+        if _cumb:
+            print(f"🛑 累计停买线触线: {_cumr} → 今日全场只卖不买")
     except Exception as _de:
         DMODE = 'normal'
         print(f"[WARN] 防御状态评估失败(按normal): {_de}")
