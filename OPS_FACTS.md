@@ -725,3 +725,13 @@
   唯一真缺口=14:30 后仍破线——否则明日盘后报告会把"破位但尾盘收回"误报成漏卖。
   观察哨：上产后逐笔登记 r7 卖单 f5/f10/f20，n≥30（约2027-01）counterfactual-only 复跑。
 - 结论文件 rqalpha_lab/baseline/AB_STOP.md；产物 nav_stop_*/trades_stop_*/counterfactual_r7_sells.csv。
+
+## 订单执行监督链路径速查（11-10 refine 固化——终结每日重复考古）
+- 订单执行三 cron（5128c85c245a 上午 / c3a4d9a5ac44 下午 / e000fde54a20 14:53 尾盘档）监督 prompt 里 `script=exec_agent.sh` 的入口 = **`~/.hermes/scripts/exec_agent.sh`**（4 行 wrapper：export PATH=/usr/bin 开头、cd stockdb、调 `agents/exec_agent.py`）。**不在** `stockdb/scripts/`、`stockdb/agents/`，`~/.hermes/cron/scripts/` 目录根本不存在。依据：11-10 一天 **10 个**值班会话 + 11-09 **7 个**会话每个都在 `find ~/.hermes/stockdb -name exec_agent.sh` 撞空，11-10 同日 tool 输出 4 次误导性的 `grep: : No such file or directory`（SCRIPT= 空变量喂 grep）。值班会话见此卡即免考古。
+- 异常排障三锚点（监督 prompt 说"查 ledger.db 与日志"，实际落点）：① 待执行单 = `stockdb/orders/pending.json`（执行后移 executed.json，废单归档 voided_*.json）；② 成交/废单/FAILED 明细与原因 = `ledger.db/execution_logs`（09-11 起落库，见 exec_agent.py:314）；③ hermes 主进程报错 = `~/.hermes/logs/errors.log`。**没有 exec_agent.log**，别找（update_tushare_api.sh 里的 RB_LOG 是 mktemp 临时文件，跑完即删）。
+
+## 11-11 盘前报告模板补规（用户质疑"CPI没报"）
+- 核查：当日 PDF 封面主线即"美债5%鹰派冲击"（要点2/A2映射/资讯1-2/研判/验证点五处引用88.5%定价），**信息未缺席**；
+  真缺口=CPI 本体数字（环比0.4% vs 预期0.3%）与沃勒"核心≥0.3%倾向加50bp"警告未落纸，只写了衍生品（CME概率/收益率）。
+- 处置：盘前 cron 6bcc281a869f 模板加硬规则——海外重磅宏观数据必须落实际值vs预期值+官员表态原话，禁以CME概率代数据本体，
+  此类条目永远进【重要资讯】前3。jobs.json 已备份 .bak.1111_cpi_rule。明晨 7:00 起生效，验收：明早报若隔夜有此类事件须见本体数字。
