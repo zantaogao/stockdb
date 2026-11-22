@@ -1,0 +1,54 @@
+{
+ "E0_anchor": {
+  "fill_buy": "close",
+  "n_trades": 236,
+  "n_skipped_limit": 0
+ },
+ "E1_entryopen": {
+  "fill_buy": "next_open",
+  "n_trades": 220,
+  "n_skipped_limit": 0
+ },
+ "anchor_repro_maxdiff": 0.0,
+ "paired": {
+  "mean_daily_bps": -0.5,
+  "nw_t5": -0.2,
+  "n_days": 343
+ },
+ "paired_by_year": {
+  "2025": {
+   "mean_bps": 3.0,
+   "nw_t5": 1.28,
+   "n": 205
+  },
+  "2026": {
+   "mean_bps": -5.7,
+   "nw_t5": -1.16,
+   "n": 138
+  }
+ },
+ "event_gap": {
+  "ALL": {
+   "n": 235,
+   "mean_bps": -1.4,
+   "t": -0.24,
+   "pct_pos": 43.0
+  },
+  "2025": {
+   "n": 150,
+   "mean_bps": 3.3,
+   "t": 0.66,
+   "pct_pos": 42.7
+  },
+  "2026": {
+   "n": 85,
+   "mean_bps": -9.8,
+   "t": -0.72,
+   "pct_pos": 43.5
+  },
+  "open_limit_up_missed": {
+   "n": 0,
+   "mean_anchor_pnl_bps": null
+  }
+ }
+}
