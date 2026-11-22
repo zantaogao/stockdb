@@ -290,6 +290,8 @@
 - **10-19 第三刀=制度闸门 A/B(ab_regime.py, 子代理执行主会话复核)**: 补实验室/生产口径差——生产选品链已有"中证1000 MA20斜率≤0跳过选股"闸门而锚臂B_v8没有。四臂(A0零改动逐位复现maxdiff=0.0✅/A1=MA20斜率≤0禁买≈生产现行/A2=close<MA50禁买/A3=斜率≤-1%松版), 窗20250304~样本尾20260730(343日), MA用index_daily全历史滚动无未来函数, 闸门日数128/108/94。结果: **三条全不过|NW-t|≥2**——A1年化14.2→17.3%但配对+0.9bps/日 NW-t=0.25; A2 t=−0.20; A3 t=−0.99。**全部又是分年符号相反**(A1: 2025 +10.7pp vs 2026 −10.6pp; A1 2026段-6.5%→-14.6%=V型反弹迟到踏空)——"全段均值掩盖分年相反"教训第三次重演。判读: ①**生产MA20斜率闸门保留, 定性=风控/波动抑制装置(分年最大回撤-12.3%/-19.5%均不劣于无门)而非被验证的alpha, 禁据此收紧或放宽**; ②A2/A3无证据支持替换; ③**新纪律: 回放实盘/对账ledger必须带生产闸门重放, B_v8裸轨迹≠生产预期**(生产128/344日禁买、现金均值0.3%→7.3%)。借鉴队列状态: ATR吊灯止损、缓冲带待排(先cmmr_fusion历史卖点反事实事件研究); 波动率配仓、IC衰减持有窗排队尾。物证AB_REGIME.md/ab_regime_summary.json, commit 0d878d3。
 
 - 任务存在性审计(0928上线): scripts/cron_job_audit.py 挂 cron_patrol night 模式(n=16期望清单: jobs.json存在+enabled+脚本在+bash -n, 禁查last_status防手动补跑误绿)。触发案例=signal_agent.sh 17:45晚扫0915前后被无声删除、评分断供4交易日无人知(0927夜巡6FAIL因0928目标日滑回0924被读成自愈)。加新关键任务时须同步加进 EXPECTED 清单。同晚起 26 个 cron .sh 统一 export PATH="/usr/bin:$PATH"(hermes工具链python3.14无duckdb/tushare, PATH漂移实锤 0928 23:10 stk_factor实炸); watcher 推送出口 QQBOT_HOME_CHANNEL 在 ~/.hermes/.env, send失败落 stockdb/logs/watcher_send_fail.log(禁回退\`|| true\`)。
+- **1122 第四刀=t9×n3 派发否决 A/B(ab_t9veto.py)**：截面端 NW-t -11.2 交互改走执行端负向过滤（打分端加维同日已被否）。三臂（T0锚复现 maxdiff=0.0✅ / T97 否决 ix_t9n3≥P97 / T90 ≥P90）。结果全不过闸：T97 配对 -0.1bp t=-0.13；T90 +2.2bp t=+1.00 且分年符号相反。**机制性根因（本刀最大产出）：f8 top20 融合高分票与"高上榜+慢爬派发"形态近乎互斥——掩码日均覆盖 519 只/日，到达买入门槛实际仅拦截 64 次，截面负 alpha 住在主账户不买的票堆里**。判读=否决不上线；翻案条件=动量弱化型选品或他池（事件袖套/低吸池）引用重测。物证 AB_T9VETO.md/ab_t9veto_summary.json，commit 4ec88b8。
+- **1122 事件独立袖套回测(ab_event_sleeve.py)**：利空族(续亏/首亏/预减/略减)事件窗(20d)+f8≥30、10槽、fill=close、卖因 stop/-12%/expired/hold10/score。344 日投入 215 日：净值 1.3967，投入日年化 46.4%、Sharpe 2.31、maxdd -6.6%；247 笔胜率 57.9% 均值 +156bps，**分年同号**（2025 +144bps/2026 +175bps），投入日收益 NW-t=**2.35 过闸**；stop 仅 4 笔（错杀低波动起点机制自洽）；与 B_v8 相关 0.475。****复检(进影子前置)全过**：引擎复现2.2e-16、往返0.3%成本重算NW-t=2.11仍过闸、247笔进场日全部∈[ann,ann+20)零前视、进场价与daily close逐笔一致、四类事件分组方向全正（verify_sleeve_1122.json）。经用户拍板进影子仓跟踪**（资金归属：独立小仓 vs 主账户事件腿需剔重叠持仓；空窗 129 日资金安排）。物证 AB_EVENT_SLEEVE.md/ab_event_sleeve_summary.json。**1122 影子上线(cron 138f552da557 工作日23:55, no_agent 静默模式 deliver 主QQ)**：scripts/event_sleeve_shadow.py+~/.hermes/scripts/event_sleeve_shadow.sh；分数=signal_history 当日 reg 分(0927 后生产链=v8 系，与训练预测 0730 交叉 Spearman 0.949/Top50 重合 38=同族确认；feat_tushare 已漂移 31→38 维不可重算)、价格=tushare.db daily、事件=shadow/event_sleeve/events.db(forecast 全量初始化+每日 ann 增量，不写主库)。7/15 与 8 月旺季隔离 dry-run 训练过买/卖(score/hold10/expired)全腿。窗口口径核正：回测窗尾实为 20260730(分数面板交集尾)非 0930。影子起始现金 1.0 记账，11-20 起步(事件淡季 0 仓属正常，12 月年报预告季会升温——1/31 单日 633 事件)。
 
 ## 执行实验室 603257 验收（2026-10-03，item7 开工）
 - 验收对象：exec_agent 实盘两笔（ledger.db trade_log：BUY 08-07 09:30:56@66.90 1400股 / SELL 08-21 09:30:31@61.99 1400股）；实盘价源=core/prices 新浪实时 parts[3]（秒级最新价，非开盘价）。
@@ -748,3 +750,46 @@
 - 实现：no_agent 哨兵脚本 scripts/tin_add_watch.sh（空 stdout=不推送，零 LLM 成本），排程 */30 9-11,13-14,20-23 工作日，推送 qqbot 主页。CME 概率自动抓新浪7x24最新"美联储观察"快讯（24h 内有效，实测与 11-13 每经 06:15 值一致：50bp=64.7%/75bp=10.9%）；沪锡主连东财 113.snm×3 重试+新浪 nf_SN0 兜底；非交易日按现价日期静默。
 - 判据：加仓①50bp 概率从峰值(≥60)回落至≤55 且沪锡≥345000；风控①沪锡<345000（收复 350k 解除）；风控②锡业现价<21.5（收复解除）；预警 75bp≥20%。**12-10 FOMC 后语义切换**：改用快讯"累计25bp"档=再加一脚概率，<40%+沪锡≥350000=加仓，≥60%=别加。
 - 状态文件 stockdb/tin_watch_state.json（prob_peak 峰值追踪，11-13 基线 64.7；sent 当日去重，触发后 peak 归零）。改判据须同步改脚本头注释与本条。
+
+## 11234 切回 heretic-2（2026-11-15 00:23–00:27，用户"帮我切heretic-2"）
+- 现役 = `~/models/Qwen3.8-Flash-Next-heretic-2-MLX-Serve-iQ-MLX-4.7bpw` @ mlx-serve **26.11.2**；plist 用 `plutil -replace ProgramArguments -json` 整体替换（13 项，`--mtp --ctx-size 131072 --prefix-cache-mem 8GB --prefix-cache-disk 32GB` 不变），备份 `.bak_1115_pre_veedy`；回切档 = ARC4NUM 4bit（本地目录仍在，plist 一行改回 + bootout/bootstrap）。
+- 切换依据（同夜实测，脚本与原始数据 `~/.hermes/cache/scratch/_bench3_1115/`）：三档速度实质同档——散文 decode 83.5(ARC4NUM)/83.7(heretic-2)/84.5(oQ4e@oMLX)，数数 MTP 172.9/171.1/125.7，冷 prefill 11.6K 2462/2525/2243，5–6K 上下文 decode 78.1/78.7/74.8，TTFT 0.115/0.085/0.164，能力 5 题全 5/5。故本次换装**不是**为提速，是为量化规范性（原生 g64 + imatrix，卡不死 kapitsa 类严校验引擎）+ 仓库活跃（ARC4NUM 账号 11-14 已从 HF 消失，重下无源）。
+- 验收（实跑）：bootout→bootstrap→ready 约 25s，RSS 52.4G；普通推理正常（夏普 vs 胜率一题答对）、散文 210 tok 实测 81.9 tok/s、tool_calls 一次成型（`get_quote{"symbol":"600519"}`）。
+- **未闭环观察点**：26.11.2 是否修掉 26.11.1 的 SSD-first 前缀缓存内存泄漏，本次只跑了 4 分钟，未做长跑验证。判据同 11-04 案：过夜后 `/v1/models` 的 `free_mib` 与日志 `resident=` 是否守住 `--prefix-cache-mem 8GB` 预算；若 11-15 07:15 盘前 cron 再报 `does not fit in GPU memory`，即按 11-04 法回切 ARC4NUM 并降级引擎。
+- **`hermes-switch flash` 预设已同步（11-15 00:55，用户"把 switch flash 配置改成 heretic-2"）**：改 6 处——`MLX_SERVE_DIR`/`HERMES_MODEL`（→ heretic-2 目录与完整 id）、`MLX_SERVE_BIN`（原指 `~/bin/mlx-serve-26.8.11pre/mlx-serve`，该文件**根本不存在**，改指 `~/.local/opt/mlx-serve-current/bin/mlx-serve`）、`ALIAS_NAME`→`qwen3.8-flash-heretic2`、注释、以及第 627 行 `wait_model_ready 11234 "<旧模型id>"` 的就绪判据（不改会每次切完误报"尚未能应答"）。备份 `~/.local/bin/hermes-switch.bak_1115_pre_veedy`。验证：`bash -n` 通过、全文件无旧 id 残留、`hermes-switch status` rc=0 正常输出。注：`flash` 分支只写 config.yaml + bootstrap 既有 plist，**不重写 plist 内容**（`update_launchd_plist` 仅服务于 8082 的 llama-server 分支）。
+
+## 策略账户 NAV 连日 +0.00% = 现金冻结态（1104 定案；11-16 refine 自 memory 迁入，状态类本不该进记忆）
+- crash2 防御全场清仓后，各策略账户 NAV 连日 +0.00% 属正常 = 现金冻结态，非估值卡死。
+- 核查法：ledger.db `strategy_positions` 按 account_id 分组 count（空 = 坐实现金态）。
+- fusion3f/fusion_dual NAV 止于 0916 = 已销户 legacy，勿当卡死报。
+
+## 列名盲写案 11-17 复测：注入层同样拦不住弱模型首调（11-17 refine 登记）
+- 11-16 速查条晋升 memory 注入层后，今日 state.db 只读扫描列名报错仍 29 条消息/~60 次命中（ts_code×16 全打在 strategy_positions——注入速查原本就没写"持仓/流水代码列=code"，属覆盖缺口；account×24 系单条循环脚本、date/cash_balance/account_id 等其余散布，全部在策略账户日更/订单执行值班会话，09:36-15:01 全天）。
+- 全部同轮内 PRAGMA 自纠、值班最终报告正常，零输出实伤——代价只是每会话多烧一两轮工具。
+- 今日 181 个 cron 会话全跑本机 4.7bpw 量化模型，1102/1116"注入层兜得住"的先例（当时为强模型）在弱模型上不成立。速查条已补代码列映射（11-17），但同条内 account_id/cash_balance 正确答案在册仍被盲猜，证明注入只是降概率。
+- 根治需动值班 cron prompt 或固定查询脚本（refine 边界外），待拍板；拍板前勿再往 skill/memory 加列名条目（1112→1113→1116→1117 四连已证各层均拦不住首调）。
+- 11-18 复测第五连：qty×2/account_id/trade_date(strategy_accounts_legacy)/positions 臆造表/ts 等价错误仍全天散布（策略账户日更/订单执行/午间报告值班），全部同轮 PRAGMA 自纠零实伤；冻结令继续，勿加各层条目。
+- 11-19 复测第六连：no such column×31 / no such table×10 / Binder×2 仍全天散布（策略账户日更/订单执行/盘前盘后值班），全部同轮自纠零实伤；冻结令继续，勿加各层条目。
+- 11-20 复测第七连（新变体）：not_a_duckdb×2——17:20 技术指标值班、18:10 ETF 值班用 sqlite3 打开 tushare.db 报 "file is not a database"，均同轮自纠零实伤。存储格式铁律在注入层在册仍被弱模型盲犯，与本节定性同型；冻结令继续。
+
+## 11-20 refine 状态卡：splash 对拍收口 + 对账误报定性 + w40 再触发（11-20 登记）
+
+- **splash 双引擎对拍已收口（白天会话已自行固化判词，此处只记待拍板尾巴）**：定案 mlx-serve 保生产位（同题对拍 82-84 > splash-flashnext 71 > rvn27b 20 tok/s，稠密 27B 带宽墙实锤）；rvn27b 平反（"第三方 fork 一律秒退"系无草稿误判），23G 留磁盘备胎。**唯一待拍板：spiritfather IQ4_XS 121G 档**——Splash 下秒退（compress_ratios 不符）、本机唯一未验证"疑似死档"，验（llama.cpp 起服一试）或删（腾 121G）均需你点头。详判词与 macOS 坑（无 sha256sum/`say()` 函数被 xargs 子进程丢回 /usr/bin/say 真开口）见 qwen38-flash-mlx-landscape/references/splash-engine.md（11-20 12:24 白天自录）。
+- **每日对账"主账户当日收益显示 0"已定性误报（值班已核实，修法待拍板）**：主账户 11-18 清仓后全现金 90.6 万 ⇒ daily_ret=0 合法，面板未降级、账实无差异。待拍板：`_cron_daily_audit.py` 第 7 项加"空仓跳过当日收益=0 告警"一行守卫（改前 .bak）。旁支：面板 `_handle_tdx_stats` 取 tushare.db 读锁冲突历史累计 2388 条、11-20 18:10 仍在——只影响 TDX 统计页，不影响账目，独立挂账。
+- **w40 告警今日再触发（维持等口径待拍板）**：19:41 值班报 33 条、均值 +0.0817 <0.10、正天数 31/33，值班建议跑 compare_40d_w40_inc.py——与昨日同款二选一；按显著性纪律仍倾向等 12 月上旬 10 月信号日 w40 回填完再判退化，等你一句话。
+- **闭环与今晚项**：ETF 缺口已自愈（17:50 档 fund_daily +6535、最新净值核到 20261120，昨日"顺延两日"结案）；均值回归 18:15 今晚未撞锁（MA20 斜率 -4.43% 跳过）；22:45 为 IC 监控改档后首跑（值班核 ic_daily 入库即可）；22:00/22:05 两 cron 若仍红，/new 清历史仍需你点头。
+
+## 11-19 refine 状态卡：IC 撞锁修法已生效 + ETF 缺口顺延 + w40 告警待拍板（11-19 登记）
+- **IC×龙虎榜撞锁修法已落地**：`每日IC监控`(2e6608b25eae) 已改为 `45 22 * * 1-5`（jobs.json 实查在位，04:36 qqbot 会话记录"22:40→22:45，下次触发 11-19 22:45"）——11-18 卡的"待拍板"项闭环，今晚 22:45 首跑，值班核 ic_daily 是否入库即可；11-18 卡中 ic_window 冻结口径以本卡下条更正。
+- **ETF 净值缺口顺延为两日（1118+1119）**：今日 17:50 窗口仍落在上游 502 余波尾巴（值班 tick 后实测 `fund_daily(510300)` 已恢复返回 8 行、1118/1119 上游均已发布）；脚本追赶式设计，**明晚 17:50 自动补回两日**，今晚 22:25 ETF 全市场评分将基于 1117 旧净值出分属已知噪音——值班见 patrol "fund_daily 当日 0 行"告警勿再考古。
+- **w40 告警分支今日触发（待拍板）**：19:40 监控汇报旧模型 w40 IC 均值 +0.0816 < 0.10 预设线（32 条、正天数 30/32、最新 +0.1087）。值班只读核实 signals.db：**回填管线健康**——calc_date 全 20261118、w10/w20 正常推进到 1104，w40 止于 0915 系 0915+40 交易日≈11-18 刚好闭合、其后 29 条 NULL 全是窗口未到期（11-18 卡"回填冻结/积压"归因更正）；t 检验 vs 0.10 得 t=-1.69、p≈0.10 不显著，10 月信号日 w40 要到 12 月初才回填完。修法二选一待拍板：跑 compare_40d_w40_inc.py 增量对比（全市场约 2h，夜间后台）或等 12 月上旬再判退化。
+- **22:00 补拉/22:05 双轨两 cron 会话上下文溢出**（11-18 22:0x 均"对话过长"agent 层挂、脚本层数据正常；洪水源=「因子回退」日志 2454 行灌 stdout，已于 11:43 会话修码+回补 1118 因子 5573 行，坑登记 aquant-ops-playbook/references/cron-context-flood-1119.md）——若今晚两任务 agent 层仍红，对 099aee371ab5/f569db2bea80 执行 /new 清会话历史需你点头。
+
+## 11-18 refine 状态卡：双上游异常 + 一条僵尸监督（11-18 登记）
+- **每日IC监控×龙虎榜日更 22:40 撞锁（根因已定位，修法待拍板）**：`每日IC监控`(2e6608b25eae) 与 `龙虎榜日更`(7a607952ab80) 同为 `40 22 * * 1-5` 且均 enabled——龙虎榜写 tushare.db 持 DuckDB 独占写锁，ic_daily 只读连接被拒整链 exit=1，第[5/5]步 ic_window.py 从未执行 → **ic_window 回填自 1113 冻结、w40 停在 0910**（本该 ~0914）。近期 12 个交易日已 4 次同型死法（1102/1103/1116/1117）。11-17 DECISIONS 行"backfill 链子进程 PID94470 持锁"的归因以当日 w40 监控会话(19:44)独立核查为准修正为龙虎榜同刻 cron。ic_daily/ic_window 均幂等，任一晚跑通自动补齐缺口，无数据丢失。首选修法=IC 监控错开到 `45 22 * * 1-5`（用户已被问，回"错开"即改）；治本=`core/db.py _safe_connect` 加锁等待重试（改代码待拍板）。
+- **Tushare API 服务端 502（11-18 傍晚，已恢复）**：约 16:15–18:1x 窗口 `api.tushare.pro` 全接口 502（ETF 净值更新拉 0 条，fund_daily 停在 20261117；当日 tushare 增量 16:15 前已完成不受影响）。排障链路合规：先查本机 mihomo/DNS/直连双 IP+Host 头后定性上游接入层宕——20:49 实测 POST 已回 200。次交易日 update_etf 窗口拉取预期自愈 1118 缺口，值班核 fund_daily MAX 即可，勿再按"本机梯子"口径排查。
+- **僵尸监督：19:10 三因子强买等权回测 cron** 监督的是 0930 已归档、10-22 已从补拉链摘除的 f3f 死链，每天准点汇报"新增 1 条"（实为 INSERT OR REPLACE 重算 1020 旧信号，停摆 28 天）。已向用户提出二选一（停用该 cron / 把 f3f 接回补拉），待拍板，拍板前值班勿当新故障考古。
+
+## 11-22 v8 复现管线闭环 + 事件维终审否决（11-22 登记）
+- **v8 复现标准配方（位级闭环）**：原始样本（analysis/retrain_20260927_v8/samples_10d.parquet）→ 31维 clip+zscore（stats=models/v10_v8_stats.json，feat_0..30 {mean,std,low,high}）→ params 按 train_10d_v8_results.json + 557 定轮无早停 → 逐日 rank IC 与 daily_ic_10d_v8.csv 差 1e-17（11-22 PC A臂实测复现）。直接拿原始样本喂 lgb_reg_10d_v8 推理会有 1e-3~1e-1 级偏差且近期日 IC 符号翻转——那不是模型/口径问题，是漏了标准化。以后一切 v8 复现/再训按本配方走。
+- **业绩预告事件维（ev_neg20/ev_good20/ev_burst20）PC 配对终审=加维否决**：NW-t(lag10)=1.18<2 且归因反转（增益全来自非事件日、高暴露日反负），完整证据链登记 uncon-feature-ic-findings skill「1122 PC 配对终审」节。PC 工件 D:\retrain\fc_1122\，生产链路零改动。
