@@ -1,0 +1,37 @@
+{
+ "n_days": 344,
+ "invested_days": 215,
+ "final_nav": 1.3967,
+ "ann_all": 26.7,
+ "ann_invested": 46.4,
+ "sharpe_invested": 2.31,
+ "maxdd": -6.6,
+ "n_trades": 247,
+ "win": 57.9,
+ "avg_pnl_bps": 156.0,
+ "med_pnl_pct": 0.85,
+ "reasons": {
+  "expired": 89,
+  "hold10": 78,
+  "score": 76,
+  "stop": 4
+ },
+ "ret_nwt": 2.35,
+ "by_year": {
+  "2025": {
+   "n": 151,
+   "win": 58.3,
+   "avg_bps": 144.0
+  },
+  "2026": {
+   "n": 96,
+   "win": 57.3,
+   "avg_bps": 175.0
+  }
+ },
+ "corr_vs_B_v8": 0.475,
+ "paired_vs_B_v8": {
+  "mean_daily_bps": 3.8,
+  "nw_t5": 0.64
+ }
+}

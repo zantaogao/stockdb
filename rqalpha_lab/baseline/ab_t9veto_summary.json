@@ -1,0 +1,57 @@
+{
+ "T0_anchor": {
+  "veto_hits_total": 0,
+  "n_trades": 236,
+  "win": 40.7,
+  "avg_pnl_bps": 143.0
+ },
+ "T97_veto": {
+  "veto_hits_total": 37,
+  "n_trades": 234,
+  "win": 41.0,
+  "avg_pnl_bps": 157.0
+ },
+ "T90_veto": {
+  "veto_hits_total": 64,
+  "n_trades": 231,
+  "win": 44.6,
+  "avg_pnl_bps": 340.0
+ },
+ "anchor_repro_maxdiff": 0.0,
+ "paired": {
+  "T97_veto": {
+   "mean_daily_bps": -0.1,
+   "nw_t5": -0.13,
+   "n_days": 343,
+   "by_year": {
+    "2025": {
+     "mean_bps": -0.0,
+     "nw_t": -0.02,
+     "n": 205
+    },
+    "2026": {
+     "mean_bps": -0.2,
+     "nw_t": -0.14,
+     "n": 138
+    }
+   }
+  },
+  "T90_veto": {
+   "mean_daily_bps": 2.2,
+   "nw_t5": 1.0,
+   "n_days": 343,
+   "by_year": {
+    "2025": {
+     "mean_bps": 4.3,
+     "nw_t": 1.62,
+     "n": 205
+    },
+    "2026": {
+     "mean_bps": -0.9,
+     "nw_t": -0.26,
+     "n": 138
+    }
+   }
+  }
+ }
+}
