@@ -1,0 +1,42 @@
+{
+ "engine_repro_maxdiff": 2.220446049250313e-16,
+ "n_trades": 247,
+ "npos_max": 10,
+ "nav_nan": 0,
+ "invested_days": 215,
+ "diff_gt_1e9_dates": [],
+ "trades_prod_n": 247,
+ "trades_repro_n": 247,
+ "trades_mismatch": [],
+ "rt_cost": {
+  "final_nav": 1.3459,
+  "nw_t_invested": 2.11,
+  "ann_invested": 40.4
+ },
+ "check_price_fail_n": 0,
+ "check_price_fail_sample": [],
+ "check_future_fail_n": 0,
+ "check_future_fail_sample": [],
+ "by_type": {
+  "略减": {
+   "n": 49,
+   "win": 53.1,
+   "avg_bps": 183.0
+  },
+  "续亏": {
+   "n": 64,
+   "win": 60.9,
+   "avg_bps": 156.0
+  },
+  "预减": {
+   "n": 81,
+   "win": 58.0,
+   "avg_bps": 147.0
+  },
+  "首亏": {
+   "n": 53,
+   "win": 58.5,
+   "avg_bps": 144.0
+  }
+ }
+}
