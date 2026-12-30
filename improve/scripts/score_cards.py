@@ -14,7 +14,7 @@ import argparse, hashlib, json, os, re, sys
 from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from card_metrics import METRICS  # 单一取数源
+from card_metrics import METRICS, invariant_violations  # 单一取数源+不变式
 
 HOME = os.path.expanduser('~')
 STOCKDB = os.path.join(HOME, '.hermes/stockdb')
@@ -42,10 +42,11 @@ _OPS = {
 def verdict(card, data):
     """机械三态: 兑现 / 未兑现 / 证据不足(续窗计数,有上限)。criteria 全机器可读。"""
     exp = card['expect']
+    viols = invariant_violations(card)
+    if viols:
+        return '未兑现(纪律违规): ' + '; '.join(viols), None
     if card['status'] in ('提案', '过闸'):
         return '未到判分时点(未上线)', None
-    if not card.get('go_live_date'):
-        return '未兑现(卡缺 go_live_date——上线日无锚=纪律违规)', None
     # 样本门
     gate = exp.get('window_gate')
     if gate:
@@ -56,6 +57,10 @@ def verdict(card, data):
             if ext >= mx:
                 return f'未兑现(窗口耗尽: 样本{data.get(gfield)}/{gmin}, 续窗{ext}/{mx}用尽)', None
             return f'证据不足(样本{data.get(gfield)}/{gmin}, 应续窗{ext+1}/{mx}——周复盘核可后在卡上 extensions_used+1)', 'EXTEND'
+    # 【口径定版 1230三轮Q1】extensions_used/max_extensions 只服务样本门；
+    # 日历窗(buy_overlap类)故意不设续窗——窗口长度是预注册观点的一部分，
+    # 事后续窗=事后选窗(cherry-picking)。日历卡的两条终局: 成熟判criteria、
+    # 过期判未兑现。对这类卡 max_extensions 是声明性死字段(schema统一保留)。
     # 时间窗门（buy_overlap 类）：窗口成熟才判；到期未熟设死线——
     # go_live 起日历日 > 2×window_days 仍未凑满配对日 = 数据链病，判未兑现，
     # 杜绝"无限证据不足"（1230二轮Q1修：续窗上限此前只锚样本门没锚时间窗门）。
@@ -109,7 +114,14 @@ def main():
         lines.append('  verdict: ' + v)
         # 终局结论 + 续窗决定都落台账（1230二轮Q3: 续窗"谁批准何时"必须留痕）
         if v.startswith(('兑现', '未兑现', '打回')) or ext == 'EXTEND':
-            recs.append(f'- {a.asof} | {card["id"]} | {v} | score_sha={sha} metrics_sha={msha}')
+            # 1230三轮Q3: data 关键读数摘要同行落账——DB快照不可复现，
+            # 台账须自证"当时依据什么数字下的结论"，不等 audit 再跑
+            brief = {k: (round(x, 4) if isinstance(x, float) else x)
+                     for k, x in (data or {}).items()
+                     if k in ('trades_roundtrip', 'win_rate', 'avg_pnl', 'nav_last', 'nav_min',
+                              'overlap_ratio', 'navdiff_t', 'bad_share', 'paired_days',
+                              'cal_days_since_golive')}
+            recs.append(f'- {a.asof} | {card["id"]} | {v} | data={json.dumps(brief, ensure_ascii=False)} | score_sha={sha} metrics_sha={msha}')
     print('\n'.join(lines))
     if a.write and recs:
         # 1230二轮Q3修: 判分记录节恒在文件末尾，纯 append——旧实现的

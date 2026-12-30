@@ -10,7 +10,7 @@ v1 病: 各卡回滚线在本脚本里硬编码阈值与自写SQL → 与判分�
 import json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from card_metrics import METRICS
+from card_metrics import METRICS, invariant_violations
 
 CARDS = os.environ.get('IMP_CARDS') or os.path.join(
     os.path.expanduser('~'), '.hermes/stockdb/improve/CARDS.md')
@@ -39,18 +39,17 @@ def main():
     alerts_all, statuses = [], []
     for card in load_cards():
         m = card['expect']['metric']
-        rb = (card.get('rollback') or {}).get('criteria') if isinstance(card.get('rollback'), dict) else None
         if m not in METRICS:
             alerts_all.append(f"{card['id']}: 指标 {m} 无实现(补 card_metrics)")
             continue
-        if not rb:
-            alerts_all.append(f"{card['id']}: 卡缺 rollback.criteria——回滚线未机器化，哨兵失明按纪律打回补卡")
+        # 1230三轮Q2制度收口: 纪律违规检查统一走 card_metrics.invariant_violations
+        # (与判分器同一函数，任何 metric 的活跃卡无锚/格式非法/回滚线缺失都当场ALERT，
+        #  不再按 metric 在本脚本特判——按metric打补丁是二轮病根的复发形态)
+        viols = invariant_violations(card)
+        if viols:
+            alerts_all += [f"{card['id']}: {v}" for v in viols]
             continue
-        if m == 'buy_overlap' and not card.get('go_live_date'):
-            # 1230二轮Q2修: 活跃卡(影子/小仓/生产)无 go_live_date = 纪律违规，
-            # 与判分器同口径报ALERT(此前"静默挂起"=两脚本对同一违规处置不一致)
-            alerts_all.append(f"{card['id']}: 状态={card['status']} 但卡无 go_live_date——上线日无锚=纪律违规，补卡或降级状态")
-            continue
+        rb = (card.get('rollback') or {}).get('criteria')
         try:
             data = METRICS[m](card)
         except Exception as e:

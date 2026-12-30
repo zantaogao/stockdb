@@ -142,3 +142,24 @@ def shadow_trades(card):
 
 
 METRICS = {'buy_overlap': buy_overlap, 'shadow_trades': shadow_trades}
+
+ACTIVE_STATUSES = ('影子', '小仓', '生产')
+
+
+def invariant_violations(card):
+    """活跃卡纪律不变式（1230三轮Q2制度收口）: 检查放取数源层，判分器与哨兵
+    都调本函数——按 metric 在各消费方打补丁是二轮病根的复发形态，禁止。
+    返回违规描述列表(空=合法)。"""
+    v = []
+    st = card.get('status')
+    if st in ACTIVE_STATUSES:
+        if not card.get('go_live_date'):
+            v.append(f"状态={st} 但无 go_live_date——上线日无锚=纪律违规")
+        else:
+            try:
+                _norm(card['go_live_date'], True)
+            except ValueError as e:
+                v.append(f"go_live_date 格式非法: {e}")
+    if st in ACTIVE_STATUSES and not (card.get('rollback') or {}).get('criteria'):
+        v.append('活跃卡 rollback.criteria 缺失——回滚线未机器化')
+    return v

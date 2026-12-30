@@ -73,6 +73,10 @@ def main():
               expect={"metric": "buy_overlap", "detail": "x", "criteria": [],
                       "window_rationale": "x", "window_days": 20}),
               'sentinel_cards.py', lambda o: 'SENTINEL ALERT' in o and 'go_live_date' in o),
+        # G 1230三轮Q2回归: shadow_trades类活跃卡无锚 → 哨兵同样ALERT
+        # (二轮修法只对buy_overlap特判=按metric打补丁, 收口后任何metric同违规)
+        'G': ('CARDS_G.md', dict(card('ST-G'), status='影子', go_live_date=None),
+              'sentinel_cards.py', lambda o: 'SENTINEL ALERT' in o and 'ST-G' in o),
     }
     bad = []
     for tag, (cf, cd, script, judge) in cases.items():
