@@ -1,17 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""RSI 闭环承诺哨兵（框架④环，P1 工件）。
-读 improve/CARDS.md 中状态∈{影子,小仓,生产} 的卡，从只读 DB 取该卡回滚条件涉及的指标，
-逐条对拍回滚线。静默契约：全部安全打 'SENTINEL OK'（字节稳定）；触线打
-'SENTINEL ALERT' + 逐条明细（patrol 哈希变 → 夜间巡逻 LLM 按报告处置，脚本本身不回滚——
-回滚动作=git revert 到卡 evidence 的 diff 锚 / 配置回写，由巡逻报告上报后人工或周复盘执行）。
+"""RSI 闭环承诺哨兵（1230 老师判分后 v2）。
+v1 病: 各卡回滚线在本脚本里硬编码阈值与自写SQL → 与判分器两套口径
+(NAV末行vs任一月、t值vs天数计数)。v2 制度: 取数走 card_metrics 单一取数源，
+回滚线=卡上 rollback.criteria 机器可读字段，本脚本只做机械比较，不藏任何阈值。
+静默契约：全部安全打 'SENTINEL OK'（字节稳定）；触线打 'SENTINEL ALERT'+明细
+（patrol 哈希变→夜巡 LLM 只上报不自动回滚；回滚按卡 evidence 的 diff 锚执行）。
 铁律：只读 DB、禁 LLM、不写任何库。"""
-import csv, json, os, re, sqlite3, sys
+import json, os, re, sys
 
-HOME = os.path.expanduser('~')
-STOCKDB = os.path.join(HOME, '.hermes/stockdb')
-CARDS = os.environ.get('IMP_CARDS') or os.path.join(STOCKDB, 'improve/CARDS.md')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from card_metrics import METRICS
+
+CARDS = os.environ.get('IMP_CARDS') or os.path.join(
+    os.path.expanduser('~'), '.hermes/stockdb/improve/CARDS.md')
 ACTIVE = ('影子', '小仓', '生产')
+
+_OPS = {
+    '>=': lambda a, b: a >= b, '>': lambda a, b: a > b,
+    '<=': lambda a, b: a <= b, '<': lambda a, b: a < b,
+}
 
 
 def load_cards():
@@ -27,73 +35,40 @@ def load_cards():
     return out
 
 
-def _ro(db):
-    return sqlite3.connect(f'file:{os.path.join(STOCKDB, db)}?mode=ro', uri=True)
-
-
-# ---- 各卡回滚条件的机械读数（口径写死，与卡 rollback 字段一一对应） ----
-
-def roll_shadow_trades(card):
-    """IMP-002 回滚线: 影子 NAV<0.95 或 (样本>=15 且 胜率<0.40)."""
-    base = os.path.join(STOCKDB, 'shadow/event_sleeve')
-    navs = []
-    p = os.path.join(base, 'nav_log.csv')
-    if os.path.exists(p):
-        with open(p) as f:
-            navs = [float(r['nav']) for r in csv.DictReader(f)]
-    sells = []
-    p = os.path.join(base, 'trades.csv')
-    if os.path.exists(p):
-        with open(p) as f:
-            sells = [float(r['pnl']) for r in csv.DictReader(f)
-                     if r.get('side') == 'sell' and r.get('pnl')]
-    alerts = []
-    if navs and navs[-1] < 0.95:
-        alerts.append(f"影子NAV={navs[-1]:.4f} < 0.95")
-    if len(sells) >= 15:
-        wr = sum(1 for x in sells if x > 0) / len(sells)
-        if wr < 0.40:
-            alerts.append(f"胜率={wr:.2f} < 0.40 (样本{len(sells)})")
-    return alerts, f"nav={navs[-1] if navs else 'NA'} sells={len(sells)}"
-
-
-def roll_buy_overlap(card):
-    """IMP-001 回滚线(上线后生效): aa vs cf 同日收益差 < -1%/日 连续或 aa胜率<35%.
-    口径: 逐日 nav 差序列取近20交易日; aa胜率=近20日SELL中 pnl>0 占比(代理, trade_log无单笔pnl则跳过)."""
-    c = _ro('ledger.db')
-    nav = {}
-    for acct in ('agent_auto', 'cmmr_fusion'):
-        nav[acct] = dict(c.execute(
-            "SELECT date, daily_ret FROM strategy_accounts_legacy WHERE account_id=?", (acct,)))
-    days = sorted(set(nav['agent_auto']) & set(nav['cmmr_fusion']))[-20:]
-    diffs = [nav['agent_auto'][d] - nav['cmmr_fusion'][d] for d in days]
-    alerts = []
-    # 回滚条件仅在改动上线后评估：卡状态≥小仓才算数
-    if card['status'] in ('小仓', '生产'):
-        worse_days = sum(1 for x in diffs if x < -0.01)
-        if worse_days >= 10:  # 20日内≥半数日恶化超-1%/日
-            alerts.append(f"近{len(diffs)}日 aa-cf 日收益差 <-1% 的天数={worse_days}≥10")
-    c.close()
-    return alerts, f"paired_days={len(diffs)}(改动未上线时仅登记不判)"
-
-
-ROLL = {'shadow_trades': roll_shadow_trades, 'buy_overlap': roll_buy_overlap}
-
-
 def main():
     alerts_all, statuses = [], []
     for card in load_cards():
         m = card['expect']['metric']
-        if m not in ROLL:
-            alerts_all.append(f"{card['id']}: 回滚指标 {m} 无哨兵实现(补 ROLL)")
+        rb = (card.get('rollback') or {}).get('criteria') if isinstance(card.get('rollback'), dict) else None
+        if m not in METRICS:
+            alerts_all.append(f"{card['id']}: 指标 {m} 无实现(补 card_metrics)")
+            continue
+        if not rb:
+            alerts_all.append(f"{card['id']}: 卡缺 rollback.criteria——回滚线未机器化，哨兵失明按纪律打回补卡")
+            continue
+        if m == 'buy_overlap' and not card.get('go_live_date'):
+            # 1230二轮Q2修: 活跃卡(影子/小仓/生产)无 go_live_date = 纪律违规，
+            # 与判分器同口径报ALERT(此前"静默挂起"=两脚本对同一违规处置不一致)
+            alerts_all.append(f"{card['id']}: 状态={card['status']} 但卡无 go_live_date——上线日无锚=纪律违规，补卡或降级状态")
             continue
         try:
-            alerts, detail = ROLL[m](card)
+            data = METRICS[m](card)
         except Exception as e:
-            alerts_all.append(f"{card['id']}: 哨兵取数异常 {e!r}"[:150])
+            alerts_all.append(f"{card['id']}: 取数异常 {e!r}"[:150])
             continue
-        statuses.append(f"{card['id']}[{card['status']}] {detail}")
-        alerts_all += [f"{card['id']}: {a}" for a in alerts]
+        hits = []
+        for c in rb:
+            f, op, v = c['field'], c['op'], c['value']
+            got = data.get(f)
+            # 样本门: gate_min 防止小样本误触（与卡口径同源字段）
+            if got is not None and ('gate_field' not in c or (data.get(c['gate_field']) or 0) >= c['gate_min']):
+                if _OPS[op](got, v):
+                    hits.append(f"{f}={got:.4g} 触线 {op}{v}")
+        statuses.append(f"{card['id']}[{card['status']}] " + json.dumps(
+            {k: data[k] for k in data if k in ('nav_last', 'trades_roundtrip', 'win_rate',
+                                               'overlap_ratio', 'bad_days', 'paired_days')},
+            ensure_ascii=False))
+        alerts_all += [f"{card['id']}: {h}" for h in hits]
     if alerts_all:
         print('SENTINEL ALERT')
         for a in alerts_all:
